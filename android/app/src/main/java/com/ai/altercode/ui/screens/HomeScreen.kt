@@ -154,17 +154,29 @@ fun HomeScreen(
         onOpenSnippet(id)
     }
 
-    // While the keyboard is open, expand the editor so the code uses the
-    // freed-up space. We only auto-expand — the manual collapse toggle
-    // keeps working, and collapsing never forces the keyboard away.
-    // (WindowInsets.isImeVisible is read as plain state so this re-runs
-    // every time the IME appears or dismisses.)
+    // Editor expand/collapse. Opening the keyboard auto-expands the editor
+    // (remembered so it can be undone), and the keyboard closing folds it
+    // back unless the user expanded it manually. While expanded — manually
+    // or via the IME — the feature tabs, language panel, generate button
+    // and bottom nav all fold away so the editor owns the screen.
     val isImeVisible = WindowInsets.isImeVisible
+    var wasImeVisible by remember { mutableStateOf(false) }
+    var autoExpandedByIme by remember { mutableStateOf(false) }
     LaunchedEffect(isImeVisible) {
-        if (isImeVisible && !state.isEditorExpanded) {
-            viewModel.toggleEditorExpanded()
+        if (isImeVisible && !wasImeVisible) {
+            if (!state.isEditorExpanded) {
+                autoExpandedByIme = true
+                viewModel.toggleEditorExpanded()
+            }
+        } else if (!isImeVisible && wasImeVisible) {
+            if (autoExpandedByIme && state.isEditorExpanded) {
+                viewModel.toggleEditorExpanded()
+            }
+            autoExpandedByIme = false
         }
+        wasImeVisible = isImeVisible
     }
+    val immersive = state.isEditorExpanded
 
     LaunchedEffect(state.notice) {
         val notice = state.notice ?: return@LaunchedEffect
@@ -224,10 +236,10 @@ fun HomeScreen(
             )
         },
         bottomBar = {
-            // The bottom nav folds away while typing so the keyboard sits
-            // flush against the screen edge and the editor owns the space.
+            // The bottom nav folds away in expanded mode so the editor (and
+            // the keyboard) sit flush against the screen edge.
             AnimatedVisibility(
-                visible = !isImeVisible,
+                visible = !immersive,
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically()
             ) {
@@ -240,23 +252,21 @@ fun HomeScreen(
                 .fillMaxSize()
                 .imePadding()
                 .padding(padding)
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // While the keyboard is up the editor takes over the whole
-            // area above it (like the focused-editor design ref), so the
-            // action row and language panel fold away until it closes.
+            // In collapsed mode: feature tabs and both language pickers,
+            // in one compact block. They fold away when the editor expands.
             AnimatedVisibility(
-                visible = !isImeVisible,
+                visible = !immersive,
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically()
             ) {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     // Action buttons sit on top. Tapping one only selects it —
                     // nothing is generated until the Generate button is pressed.
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 6.dp, bottom = 2.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         CodeAction.entries.forEach { action ->
@@ -278,42 +288,42 @@ fun HomeScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(22.dp))
+                            .clip(RoundedCornerShape(20.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(22.dp))
-                            .padding(horizontal = 14.dp, vertical = 14.dp)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
                     ) {
-                LanguageSection(
-                    label = "Source Language",
-                    labelIcon = Icons.Filled.Code,
-                    selected = state.sourceLanguage,
-                    options = CodeLanguage.sourceOptions,
-                    onSelect = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        viewModel.setSourceLanguage(it)
-                    }
-                )
+                        LanguageSection(
+                            label = "Source Language",
+                            labelIcon = Icons.Filled.Code,
+                            selected = state.sourceLanguage,
+                            options = CodeLanguage.sourceOptions,
+                            onSelect = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                viewModel.setSourceLanguage(it)
+                            }
+                        )
 
-                // Convert is the only action with a second output language, so the
-                // target picker slides away for Refactor / Fix / Explain.
-                AnimatedVisibility(
-                    visible = state.selectedAction == CodeAction.CONVERT,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically()
-                ) {
-                    LanguageSection(
-                        label = "Target Language (Convert Output)",
-                        labelIcon = Icons.Filled.ArrowForward,
-                        selected = state.targetLanguage,
-                        options = CodeLanguage.targetOptions,
-                        onSelect = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            viewModel.setTargetLanguage(it)
-                        },
-                        modifier = Modifier.padding(top = 6.dp)
-                    )
-                }
-                }
+                        // Convert is the only action with a second output language, so the
+                        // target picker slides away for Refactor / Fix / Explain.
+                        AnimatedVisibility(
+                            visible = state.selectedAction == CodeAction.CONVERT,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically()
+                        ) {
+                            LanguageSection(
+                                label = "Target Language (Convert Output)",
+                                labelIcon = Icons.Filled.ArrowForward,
+                                selected = state.targetLanguage,
+                                options = CodeLanguage.targetOptions,
+                                onSelect = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    viewModel.setTargetLanguage(it)
+                                },
+                                modifier = Modifier.padding(top = 8.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -342,7 +352,6 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(top = 12.dp)
             )
 
             AnimatedVisibility(
@@ -368,22 +377,19 @@ fun HomeScreen(
                 "${state.selectedAction.label} ($sourceLabel)"
             }
             AnimatedVisibility(
-                visible = !isImeVisible,
+                visible = !immersive,
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically()
             ) {
-                Column {
-                    GenerateButton(
-                        label = generateLabel,
-                        isRunning = state.isRunning,
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            viewModel.run(state.selectedAction)
-                        },
-                        modifier = Modifier.padding(top = 12.dp)
-                    )
-                    Spacer(Modifier.height(12.dp))
-                }
+                GenerateButton(
+                    label = generateLabel,
+                    isRunning = state.isRunning,
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        viewModel.run(state.selectedAction)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }
@@ -547,7 +553,7 @@ private fun EditorCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, end = 6.dp, top = 12.dp),
+                .padding(start = 12.dp, end = 4.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
@@ -607,12 +613,10 @@ private fun EditorCard(
             LinearProgressIndicator(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
             )
-        } else {
-            Spacer(Modifier.height(6.dp))
         }
 
         Box(modifier = Modifier.weight(1f)) {
