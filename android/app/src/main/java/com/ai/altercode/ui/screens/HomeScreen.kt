@@ -77,6 +77,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
@@ -137,6 +138,7 @@ fun HomeScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
+    val keyboard = LocalSoftwareKeyboardController.current
     var menuExpanded by remember { mutableStateOf(false) }
 
     var editorValue by remember { mutableStateOf(TextFieldValue(state.code)) }
@@ -322,7 +324,13 @@ fun HomeScreen(
                     editorValue = it
                     viewModel.setCode(it.text)
                 },
-                onToggleExpand = viewModel::toggleEditorExpanded,
+                onToggleExpand = {
+                    val collapsing = state.isEditorExpanded
+                    viewModel.toggleEditorExpanded()
+                    // Collapsing (the arrows by the delete icon) also drops
+                    // the keyboard so the full code can be reviewed.
+                    if (collapsing) keyboard?.hide()
+                },
                 onPaste = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     viewModel.pasteFromClipboard()

@@ -25,7 +25,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -142,15 +147,33 @@ fun CodeEditor(
         runCatching { bringCursorIntoView.bringIntoView(layout.getCursorRect(cursor)) }
     }
 
+    // Dragging the code hides the keyboard, so the whole file can be
+    // reviewed without the IME covering half the screen.
+    val keyboard = LocalSoftwareKeyboardController.current
+    val dismissKeyboardOnScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (consumed.y != 0f) keyboard?.hide()
+                return Offset.Zero
+            }
+        }
+    }
+
     Row(
         modifier = modifier
+            .nestedScroll(dismissKeyboardOnScroll)
             .verticalScroll(rememberScrollState())
             .horizontalScroll(rememberScrollState())
-            .bringIntoViewRequester(bringCursorIntoView)
             .padding(vertical = 14.dp)
     ) {
         LineGutter(lineCount = lineCount, activeLine = activeLine)
-        Box {
+        // The requester lives on the text container so the cursor rect is in
+        // this node's own coordinates — the scroll then targets it exactly.
+        Box(modifier = Modifier.bringIntoViewRequester(bringCursorIntoView)) {
             if (value.text.isEmpty()) {
                 Text(
                     text = "Paste or type your code here…",
